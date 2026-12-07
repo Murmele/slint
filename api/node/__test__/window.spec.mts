@@ -52,6 +52,28 @@ test("Window show / hide", () => {
     expect(window.visible).toBe(false);
 });
 
+test("Window showWithParent", () => {
+    const compiler = new private_api.ComponentCompiler();
+    const definition = compiler.buildFromSource(
+        `
+    export component App inherits Window {
+        width: 300px;
+        height: 300px;
+    }`,
+        "",
+    );
+    expect(definition.App).not.toBeNull();
+
+    const parent = definition.App!.create()!.window();
+    const child = definition.App!.create()!.window();
+    parent.show();
+    child.showWithParent(parent);
+    expect(child.visible).toBe(true);
+    expect(() => child.showWithParent(parent)).toThrow("Cannot show window.");
+    parent.hide();
+    expect(child.visible).toBe(false);
+});
+
 test("Window logicalSize setter honors the scale factor", () => {
     const compiler = new private_api.ComponentCompiler();
     const definition = compiler.buildFromSource(

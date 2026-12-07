@@ -349,6 +349,15 @@ pub trait WindowAdapterInternal: core::any::Any {
     /// This is called while the user holds a mouse button pressed.
     /// The default implementation does nothing; backends without support ignore the request.
     fn start_window_move(&self) {}
+
+    /// Re-implement this to provide an implementation of [`crate::api::Window::show_with_parent`].
+    ///
+    /// Note that [`WindowAdapter::set_visible()`] is not called but this function should also make the window visible.
+    /// Return [`PlatformError::Unsupported`] if the windowing system can't show a window with a parent:
+    /// Slint then shows the window with [`WindowAdapter::set_visible()`].
+    fn show_with_parent(&self, _parent: &crate::api::Window) -> Result<(), PlatformError> {
+        Err(PlatformError::Unsupported)
+    }
 }
 
 /// This is the parameter from [`WindowAdapterInternal::input_method_request()`] which lets the editable text input field
@@ -2269,9 +2278,38 @@ impl WindowInner {
         Some(ImageOverlay::new(image, position - hotspot))
     }
 
+    /// Shows the window with `parent` as parent window, see [`crate::api::Window::show_with_parent`].
+    pub fn show_with_parent(&self, parent: &crate::api::Window) -> Result<(), PlatformError> {
+        // Platforms decide the parent when the window is mapped.
+        if self.is_visible() {
+            return Err(PlatformError::Unsupported);
+        }
+        let adapter = self.window_adapter();
+        let shown_natively = self.show_with(|| {
+            adapter
+                .internal(crate::InternalToken)
+                .ok_or(PlatformError::Unsupported)?
+                .show_with_parent(parent)
+        });
+        match shown_natively {
+            Err(PlatformError::Unsupported) => self.show()?,
+            result => result?,
+        }
+        self.set_parent(Some(&WindowInner::from_pub(parent).window_adapter()));
+        Ok(())
+    }
+
     /// Registers the window with the windowing system, in order to render the component's items and react
     /// to input events once the event loop spins.
     pub fn show(&self) -> Result<(), PlatformError> {
+        self.show_with(|| self.window_adapter().set_visible(true))
+    }
+
+    fn show_with(
+        &self,
+        make_visible: impl FnOnce() -> Result<(), PlatformError>,
+    ) -> Result<(), PlatformError> {
+        let was_visible = self.is_visible();
         if let Some(component) = self.try_component() {
             let previous = self.strong_component_ref.take();
             let keepalive = match previous {
@@ -2283,7 +2321,12 @@ impl WindowInner {
 
         self.ensure_tree_instantiated();
         self.update_window_properties();
-        self.window_adapter().set_visible(true)?;
+        if let Err(err) = make_visible() {
+            if !was_visible {
+                self.strong_component_ref.take();
+            }
+            return Err(err);
+        }
         // Make sure that the window's inner size is in sync with the root window item's
         // width/height.
         let size = self.window_adapter().size();
@@ -2306,8 +2349,17 @@ impl WindowInner {
 
     /// De-registers the window with the windowing system.
     pub fn hide(&self) -> Result<(), PlatformError> {
+        for child in self.children() {
+            let child = WindowInner::from_pub(child.window());
+            if !child.kind.get().is_some_and(WindowKind::is_popup) {
+                let _ = child.hide();
+            }
+        }
         let result = self.window_adapter().set_visible(false);
         self.strong_component_ref.take();
+        if !self.kind.get().is_some_and(WindowKind::is_popup) {
+            self.set_parent(None);
+        }
         result
     }
 
@@ -3153,6 +3205,23 @@ pub mod ffi {
             let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
 
             window_adapter.window().show().unwrap();
+        }
+    }
+
+    /// Shows the window with `parent` as parent window. Returns false if the window is already shown.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn slint_windowrc_show_with_parent(
+        handle: *const WindowAdapterRcOpaque,
+        parent: *const WindowAdapterRcOpaque,
+    ) -> bool {
+        unsafe {
+            let window_adapter = &*(handle as *const Rc<dyn WindowAdapter>);
+            let parent = &*(parent as *const Rc<dyn WindowAdapter>);
+            match window_adapter.window().show_with_parent(parent.window()) {
+                Ok(()) => true,
+                Err(PlatformError::Unsupported) => false,
+                Err(err) => panic!("{err}"),
+            }
         }
     }
 

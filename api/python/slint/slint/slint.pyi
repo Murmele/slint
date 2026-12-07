@@ -342,6 +342,18 @@ class Window:
     To get the window of a component, use `Component.window`.
     """
 
+    def show_with_parent(self, parent: Window) -> None:
+        r"""
+        Shows the window on the screen, with `parent` as parent window.
+
+        The windowing system keeps the window above its parent, and hiding the parent hides the window.
+        The window doesn't block input to its parent.
+        If the platform doesn't support parent windows, Slint shows it as a normal window.
+
+        Raises `RuntimeError` if the window is already shown,
+        or if the component of either window no longer exists.
+        """
+
     def take_snapshot(self) -> Image:
         r"""
         Takes a snapshot of the window contents and returns it as an image.

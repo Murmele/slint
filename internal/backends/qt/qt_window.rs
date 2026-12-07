@@ -138,6 +138,16 @@ cpp! {{
             grabGesture(Qt::PinchGesture);
         }
 
+        ~SlintWidget() {
+            // De-parent the children SlintWidget because they are owned by Slint and shouldn't be destroyed by Qt.
+            for (auto child : children()) {
+                if (auto widget = dynamic_cast<SlintWidget *>(child)) {
+                    widget->hide();
+                    child->setParent(nullptr);
+                }
+            }
+        }
+
         void paintEvent(QPaintEvent *) override {
             if (!rust_window)
                 return;
@@ -2635,6 +2645,9 @@ impl WindowAdapter for QtWindow {
                     });
                     g_lastWindowClosed = !visible_windows_left;
                 }
+                if (widget_ptr->parentWidget() && widget_ptr->windowType() == Qt::Window) {
+                    widget_ptr->setParent(nullptr);
+                }
             }};
 
             Ok(())
@@ -3109,6 +3122,16 @@ impl WindowAdapterInternal for QtWindow {
             widget_ptr->activateWindow();
         }};
         Ok(())
+    }
+
+    fn show_with_parent(&self, parent: &i_slint_core::api::Window) -> Result<(), PlatformError> {
+        let widget_ptr = self.widget_ptr();
+        let parent_widget_ptr =
+            crate::QtWidgetAccessor::qt_widget_ptr(parent).ok_or(PlatformError::Unsupported)?;
+        cpp!(unsafe [widget_ptr as "QWidget*", parent_widget_ptr as "QWidget*"] {
+            widget_ptr->setParent(parent_widget_ptr, Qt::Window);
+        });
+        self.set_visible(true)
     }
 }
 

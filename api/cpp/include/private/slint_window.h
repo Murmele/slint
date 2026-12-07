@@ -106,6 +106,10 @@ public:
     }
 
     void show() const { slint_windowrc_show(&inner); }
+    bool show_with_parent(const WindowAdapterRc &parent) const
+    {
+        return slint_windowrc_show_with_parent(&inner, &parent.inner);
+    }
     void hide() const { slint_windowrc_hide(&inner); }
     bool is_visible() const { return slint_windowrc_is_visible(&inner); }
 
@@ -396,6 +400,18 @@ public:
     {
         private_api::assert_main_thread();
         inner.show();
+    }
+    /// Shows the window on the screen, with \a parent as parent window.
+    ///
+    /// The windowing system keeps the window above its parent, and hiding the parent hides the
+    /// window. The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// Returns false if the window is already shown.
+    bool show_with_parent(const Window &parent)
+    {
+        private_api::assert_main_thread();
+        return inner.show_with_parent(parent.inner);
     }
     /// Hides the window, so that it is not visible anymore. The additional strong
     /// reference on the associated component, that was created when show() was called, is

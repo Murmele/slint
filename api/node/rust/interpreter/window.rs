@@ -75,6 +75,21 @@ impl JsWindow {
             .map_err(|_| napi::Error::from_reason("Cannot show window.".to_string()))
     }
 
+    /// Shows the window on the screen, with `parent` as parent window.
+    ///
+    /// The windowing system keeps the window above its parent, and hiding the parent hides the window.
+    /// The window doesn't block input to its parent.
+    /// If the platform doesn't support parent windows, Slint shows it as a normal window.
+    ///
+    /// Throws an error if the window is already shown.
+    #[napi]
+    pub fn show_with_parent(&self, parent: &JsWindow) -> napi::Result<()> {
+        self.inner
+            .window()
+            .show_with_parent(parent.inner.window())
+            .map_err(|_| napi::Error::from_reason("Cannot show window.".to_string()))
+    }
+
     /// Hides the window, so that it is not visible anymore.
     #[napi]
     pub fn hide(&self) -> napi::Result<()> {
