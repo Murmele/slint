@@ -1720,6 +1720,7 @@ pub(crate) fn handle_mouse_grab(
     let mut event = mouse_event.clone();
     let mut intercept = false;
     let mut invalid = false;
+    let mut wheel_path = Vec::new();
 
     event.translate(-mouse_input_state.offset.to_vector());
 
@@ -1749,6 +1750,9 @@ pub(crate) fn handle_mouse_grab(
                 item.children_transform().and_then(|transform| transform.inverse())
         {
             event.transform(inverse_transform);
+        }
+        if matches!(event, MouseEvent::Wheel { .. }) {
+            wheel_path.push((item.clone(), event.clone()));
         }
 
         let interested = matches!(
@@ -1780,6 +1784,12 @@ pub(crate) fn handle_mouse_grab(
         &grabber,
         &mut mouse_input_state.cursor,
     );
+    if input_result == InputEventResult::EventIgnored
+        && let Some(result) =
+            forward_wheel_to_ancestors(mouse_event, wheel_path, window_adapter, mouse_input_state)
+    {
+        return result;
+    }
     match input_result {
         InputEventResult::GrabMouse => MouseGrabResult { event: None, accepted: true },
         InputEventResult::StartDrag => {
@@ -1821,6 +1831,42 @@ pub(crate) fn handle_mouse_grab(
             }
         }
     }
+}
+
+/// Offers a wheel event the grabber ignored to its ancestors on the grab path, keeping the grab,
+/// so a `Flickable` scrolls while a `TextInput` selects with the mouse.
+/// The grabber then gets a `Moved` at the same window position, which now points into the
+/// scrolled content.
+/// Returns `None` when no ancestor takes the event.
+fn forward_wheel_to_ancestors(
+    mouse_event: &MouseEvent,
+    mut wheel_path: Vec<(ItemRc, MouseEvent)>,
+    window_adapter: &Rc<dyn WindowAdapter>,
+    mouse_input_state: &mut MouseInputState,
+) -> Option<MouseGrabResult> {
+    let MouseEvent::Wheel { position, .. } = *mouse_event else { return None };
+    wheel_path.pop();
+    let accepted = wheel_path.iter().rev().any(|(item, event)| {
+        item.borrow().as_ref().input_event(
+            event,
+            window_adapter,
+            item,
+            &mut mouse_input_state.cursor,
+        ) != InputEventResult::EventIgnored
+    });
+    if !accepted {
+        return None;
+    }
+    let moved = MouseEvent::Moved {
+        position,
+        touch_finger_id: mouse_event.touch_finger_id(),
+        event_time: None,
+        history: Default::default(),
+    };
+    Some(MouseGrabResult {
+        accepted: true,
+        ..handle_mouse_grab(&moved, window_adapter, mouse_input_state)
+    })
 }
 
 pub(crate) fn send_exit_events(

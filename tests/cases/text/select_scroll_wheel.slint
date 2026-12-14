@@ -1,0 +1,69 @@
+// Copyright © SixtyFPS GmbH <info@slint.dev>
+// SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-4.0
+
+// The wheel scrolls the Flickable around a TextInput while the mouse selects in it,
+// and the selection follows the pointer into the scrolled content, like on a mouse move.
+// Each glyph of the fixed test font is 10px wide and 10px tall.
+
+export component TestCase inherits Window {
+    width: 100px;
+    height: 100px;
+    default-font-family: "FixedTestFont";
+    default-font-size: 10px;
+
+    flick := Flickable {
+        width: 100px;
+        height: 100px;
+        content-height: 300px;
+        mouse-drag-pan-enabled: false;
+
+        ti := TextInput {
+            width: 100px;
+            height: 300px;
+            single-line: false;
+            // 30 lines of two bytes each, with the newline.
+            text: "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt\nu\nv\nw\nx\ny\nz\n0\n1\n2\n3";
+        }
+    }
+
+    out property <length> content-y: flick.content-y;
+    out property <int> anchor: ti.anchor-position-byte-offset;
+    out property <int> cursor: ti.cursor-position-byte-offset;
+}
+
+/*
+```rust
+use slint::{platform::{PointerEventButton, WindowEvent}, LogicalPosition};
+
+let instance = TestCase::new().unwrap();
+let position = LogicalPosition::new(1., 5.);
+instance.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+assert_eq!(instance.get_anchor(), 0);
+assert_eq!(instance.get_cursor(), 0);
+
+// The wheel scrolls by five lines; the pointer now is over the sixth line.
+instance.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0., delta_y: -50. });
+assert_eq!(instance.get_content_y(), -50.);
+assert_eq!(instance.get_anchor(), 0);
+assert_eq!(instance.get_cursor(), 10);
+
+// The mouse is still grabbed: scrolling again extends the selection further.
+instance.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0., delta_y: -50. });
+assert_eq!(instance.get_content_y(), -100.);
+assert_eq!(instance.get_cursor(), 20);
+
+// And a real move keeps selecting.
+instance.window().dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(1., 25.) });
+assert_eq!(instance.get_content_y(), -100.);
+assert_eq!(instance.get_cursor(), 24);
+
+instance.window().dispatch_event(WindowEvent::PointerReleased { position: LogicalPosition::new(1., 25.), button: PointerEventButton::Left });
+assert_eq!(instance.get_anchor(), 0);
+assert_eq!(instance.get_cursor(), 24);
+
+// Without a pressed button, the wheel only scrolls.
+instance.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0., delta_y: 50. });
+assert_eq!(instance.get_content_y(), -50.);
+assert_eq!(instance.get_cursor(), 24);
+```
+*/
